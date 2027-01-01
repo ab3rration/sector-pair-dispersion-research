@@ -1,1 +1,2 @@
 cycle_id,timestamp_utc,hypothesis_id,hypothesis_title,oos_events,oos_pf,oos_net_expectancy_pct,oos_t_stat,control_diff_pct,verdict,notes
+20270101_003957_b78f27,2027-01-01 00:42 UTC,SECTOR_LEADER_LAGGARD_CATCHUP_V1,Sector Leader to Laggard Intraday/Overnight Catch-Up,480,0.900,-0.130,-0.49,-0.070,REJECT,"The strategy fails multiple hard kill gates in the out-of-sample period (2025-2026), including a net profit factor of 0.90 (< 1.25), negative net expectancy (-0.13%), and failure to outperform the mat"
