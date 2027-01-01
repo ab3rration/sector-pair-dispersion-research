@@ -1,0 +1,65 @@
+name: Autonomous Sector Pair & Dispersion Research
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sector-pair-loop
+  cancel-in-progress: false
+
+jobs:
+  research-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12 with pip cache
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Configure nanobot from secrets
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: python setup_nanobot_config.py
+
+      - name: Run multi-cycle research loop (up to 45m / 8 cycles)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "Autonomous Research Bot"
+          START_TS=$(date +%s)
+          for i in $(seq 1 8); do
+            ELAPSED=$(( $(date +%s) - START_TS ))
+            if [ "$ELAPSED" -ge 2700 ]; then
+              echo "45-minute budget reached after $((i-1)) cycles."
+              break
+            fi
+            echo "=== Cycle $i (elapsed ${ELAPSED}s) ==="
+            git pull --rebase --autostash -X theirs origin main || true
+            python run_research_cycle.py || echo "Cycle $i failed; continuing..."
+            git add reports/
+            if ! git diff --staged --quiet; then
+              git commit -m "chore(research): log autonomous sector-pair-dispersion-research cycle [skip ci]"
+              git push origin main || (git pull --rebase --autostash -X theirs origin main && git push origin main)
+            fi
+          done
