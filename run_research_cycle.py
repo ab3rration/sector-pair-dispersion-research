@@ -177,6 +177,10 @@ def enforce_gates_and_record(
     ctrl_diff = float(oos.get("control_diff_pct", -999.0) or -999.0)
     top1_share = oos.get("top1_trade_profit_share", None)
     bad_concentration = (top1_share is not None) and (float(top1_share) > 0.40)
+    oos_max_dd = abs(float(oos.get("max_drawdown_pct", 0.0) or 0.0))
+    bad_drawdown = oos_max_dd > 15.0
+    ex_top3_pf = oos.get("ex_top3_pf", None)
+    bad_ex_top3 = (ex_top3_pf is not None) and (float(ex_top3_pf) < 1.25)
 
     synth_hits = detect_synthetic_code(RUN_TEST_PATH)
     has_leakage = bool(audit.get("leakage_or_bug_found", False)) or bool(synth_hits)
@@ -190,6 +194,8 @@ def enforce_gates_and_record(
         and (oos_t >= 2.5)
         and (ctrl_diff >= 0.25)
         and (not bad_concentration)
+        and (not bad_drawdown)
+        and (not bad_ex_top3)
         and (not has_leakage)
         and (str(audit.get("verdict", "")).upper() == "PASS")
     )
@@ -322,7 +328,7 @@ STRICT REQUIREMENTS:
 7. **Output:** Write structured JSON to `workspace/backtest_output.json` with keys:
    - `hypothesis_id`
    - `in_sample`: `{{ "events": int, "win_rate_pct": float, "gross_expectancy_pct": float, "net_expectancy_pct": float, "net_profit_factor": float, "t_stat": float, "control_diff_pct": float }}`
-   - Note: compute `t_stat` using **entry-date clustered returns** (group same-day trades into daily portfolio returns so correlated events on the same day are not treated as independent) and include `top1_trade_profit_share` (fraction of total OOS net profit from the single best trade; must be `<= 0.40`). Also use `index.searchsorted(...)` instead of deprecated `get_loc(..., method=...)`.
+   - Note: (a) for multi-day holds (`> 1` day), compute `t_stat` using **calendar-week `(ISO_year, ISO_week)` clustered returns** (or entry-date clustered for 1-day holds — NEVER unclustered trade-level `ttest_1samp`); (b) if using a stop-loss, check `Open <= stop_price` FIRST and fill gap-throughs at `Open * (1 - slippage)`, never at `stop_price`; (c) simulate **chronological** daily equity for `max_drawdown_pct` (never ticker-sorted!) and **strict `T+1` settlement** (`exit_date < entry_date`, never `<=`); (d) skip matched controls near end-of-sample instead of clamping with `min()`; (e) report `ex_top3_pf` (OOS Net PF after removing Top 3 winning trades, must be `>= 1.25`) and `top1_trade_profit_share` (`<= 0.40`). Previously: compute `t_stat` using **entry-date clustered returns** (group same-day trades into daily portfolio returns so correlated events on the same day are not treated as independent) and include `top1_trade_profit_share` (fraction of total OOS net profit from the single best trade; must be `<= 0.40`). Also use `index.searchsorted(...)` instead of deprecated `get_loc(..., method=...)`.
    - `out_of_sample`: `{{ "events": int, "win_rate_pct": float, "gross_expectancy_pct": float, "net_expectancy_pct": float, "net_profit_factor": float, "max_drawdown_pct": float, "t_stat": float, "control_return_pct": float, "control_diff_pct": float }}`
    - `cash_account_sim`: `{{ "starting_capital": 2000.0, "ending_equity": float, "net_cagr_pct": float, "feasible_trades": int }}`
 
@@ -347,7 +353,9 @@ HARD KILL GATES (REJECT if ANY fails):
 - Out-of-sample (2025–2026) independent events `< 60`
 - Out-of-sample Net Profit Factor `< 1.25` (after slippage)
 - Out-of-sample Net Expectancy `<= 0` OR date-clustered `t-stat < 2.5`
-- Single best OOS trade accounts for `> 40%` of total OOS net profit (`top1_trade_profit_share > 0.40`), OR any unverified split-adjusted return glitch (`|trade_return| > 200%`)
+- Single best OOS trade accounts for `> 40%` of total OOS net profit (`top1_trade_profit_share > 0.40`), OR `ex_top3_pf < 1.25`, OR unverified split-adjusted return glitch (`|trade_return| > 200%`)
+- Chronological OOS Max Drawdown `> 15.0%` (`|max_drawdown_pct| > 15.0`)
+- Execution/math bugs: unclustered `ttest_1samp` on multi-day holds, overnight gap-through stop bug (`Low <= stop` without checking `Open <= stop` first), `T+0` cash reuse (`exit_date <= entry_date`), ticker-sorted `cumprod()` drawdown, or end-of-sample control clamping (`min(..., len-15)`)
 - Fails to beat matched non-event calendar control group by at least `+0.25%` per trade
 - ANY synthetic/random data fallback, code bug, or look-ahead leakage detected in `workspace/run_test.py`.
 
